@@ -32,6 +32,19 @@ function trimCacheBreakpoints(body: Record<string, unknown>): void {
 	for (const holder of holders.slice(0, Math.max(0, holders.length - CACHE_BREAKPOINT_LIMIT))) delete holder.cache_control;
 }
 
+/** Anthropic rejects a user turn carrying several tool_result blocks for one tool_use; keep the last of each. */
+function dedupeToolResults(messages: unknown[]): void {
+	for (const message of messages) {
+		if (!isRecord(message) || !Array.isArray(message.content)) continue;
+		const lastIndex = new Map<string, number>();
+		message.content.forEach((block, index) => {
+			if (isRecord(block) && block.type === "tool_result" && typeof block.tool_use_id === "string") lastIndex.set(block.tool_use_id, index);
+		});
+		message.content = message.content.filter((block, index) =>
+			!(isRecord(block) && block.type === "tool_result" && typeof block.tool_use_id === "string" && lastIndex.get(block.tool_use_id) !== index));
+	}
+}
+
 function markCacheableContent(message: Record<string, unknown>): boolean {
 	const content = message.content;
 	if (typeof content === "string" && content.trim()) {
@@ -66,6 +79,7 @@ export function claudeOAuthBody(value: unknown, nativeClient = false): Record<st
 		throw new Error("Expected a native Anthropic Messages request with a Claude model");
 	}
 	const body = structuredClone(value);
+	dedupeToolResults(body.messages as unknown[]);
 	const systemBlocks = Array.isArray(body.system) ? body.system : [];
 	const attributed = systemBlocks.some(block => isRecord(block) && typeof block.text === "string"
 		&& block.text.startsWith("x-anthropic-billing-header:"))

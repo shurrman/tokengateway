@@ -1,5 +1,16 @@
 # Project memory
 
+## Duplicate tool_result fix (2026-12-24)
+
+- Anthropic 400 "multiple tool_result blocks with id" came from a client history
+  with duplicate results; the same conversation failed repeatedly. anthropic.ts
+  dedupeToolResults keeps the last result per id within a message (both paths).
+  Only identical-content duplicates are certain to be harmless; if they differ,
+  the last wins (bodies are not logged, content unverified).
+- Deployed to /opt/tokengateway-quota first (backup anthropic.ts.bak-dedupe-tool-result-20261224,
+  sha256 ac09345c4c5e...); clone mirrors it. Restart PID 344001. Live retry of the
+  affected conversation not yet confirmed.
+
 ## cache_control limit fix (2026-12-24)
 
 - Anthropic allows at most 4 cache_control marks per request. anthropic.ts now

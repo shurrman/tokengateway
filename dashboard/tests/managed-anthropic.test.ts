@@ -179,6 +179,27 @@ test("native clients sending more than four cache breakpoints are trimmed instea
 	expect(body.messages[1].content[2]).toHaveProperty("cache_control");
 });
 
+test("duplicate tool_result blocks for one tool_use collapse to the last one on both client paths", () => {
+	const input = () => ({
+		model: "claude-sonnet-5-6",
+		max_tokens: 40,
+		messages: [
+			{ role: "assistant", content: [{ type: "tool_use", id: "toolu_a", name: "read", input: {} }, { type: "tool_use", id: "toolu_b", name: "read", input: {} }] },
+			{ role: "user", content: [
+				{ type: "tool_result", tool_use_id: "toolu_a", content: "stale" },
+				{ type: "tool_result", tool_use_id: "toolu_b", content: "b" },
+				{ type: "tool_result", tool_use_id: "toolu_a", content: "fresh" },
+				{ type: "text", text: "go on" },
+			] },
+		],
+	});
+	for (const native of [false, true]) {
+		const content = (claudeOAuthBody(input(), native) as { messages: { content: Record<string, unknown>[] }[] }).messages[1].content;
+		expect(content.filter(block => block.type === "tool_result").map(block => `${block.tool_use_id}:${block.content}`)).toEqual(["toolu_b:b", "toolu_a:fresh"]);
+		expect(content.some(block => block.type === "text")).toBe(true);
+	}
+});
+
 function messageRequest(headers: Record<string, string> = { "x-api-key": key }) {
 	return new Request("http://localhost/anthropic/v1/messages", { method: "POST", headers,
 		body: JSON.stringify({ model: "claude-sonnet-5", messages: [{ role: "user", content: "hello" }], max_tokens: 40, stream: true }),

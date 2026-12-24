@@ -1,5 +1,17 @@
 # Changes
 
+## 2026-12-24 - Collapse duplicate tool_result blocks
+
+- dashboard/src/anthropic.ts: dedupeToolResults keeps only the last tool_result
+  per tool_use_id inside each message, on both the OAuth-bridge and native
+  client paths. Anthropic otherwise answers 400 "each tool_use must have a single
+  result", and a client history that already holds the duplicate keeps failing on
+  every retry (seen on claude-sonnet-5-6 via LiteLLM /v1/responses).
+- dashboard/tests/managed-anthropic.test.ts: regression test, fails on the
+  previous code. Verified: tsc clean; bun test tests = 35 pass, 4 pre-existing
+  server.test.ts port-0 failures. Server sha256 ac09345c4c5e... matches.
+- Duplicates across different messages are not touched.
+
 ## 2026-12-24 - Enforce Anthropic's four cache_control breakpoint limit
 
 - dashboard/src/anthropic.ts: the breakpoint budget now counts tools as well as
