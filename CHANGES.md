@@ -1,5 +1,20 @@
 # Changes
 
+## 2026-12-24 - Enforce Anthropic's four cache_control breakpoint limit
+
+- dashboard/src/anthropic.ts: the breakpoint budget now counts tools as well as
+  messages, and the new trimCacheBreakpoints drops the oldest marks (messages
+  first, then system, then tools; nested tool_result marks included) whenever a
+  request would carry more than four. It also runs on the native-client early
+  return, so oversized client-supplied layouts are trimmed instead of rejected
+  upstream. Motivation: opencode requests to claude-opus-5-5/5-6 failed with the
+  five-breakpoint error.
+- dashboard/tests/managed-anthropic.test.ts: two regression tests (tools counted,
+  native six-marker request trimmed); both fail on the previous code.
+- Verified: bun run tsc --noEmit clean; bun test tests = 34 pass, 4 pre-existing
+  server.test.ts port-0 failures (same as baseline). Deployed to the production
+  server before this commit; server file sha256 bd76392c55b8... matches.
+
 ## 2026-11-10 - Remove unexpected fallbacks, keep traffic KPI
 
 - litellm-plugin: dropped the Codex learned-reroute fallback

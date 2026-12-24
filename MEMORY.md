@@ -1,5 +1,16 @@
 # Project memory
 
+## cache_control limit fix (2026-12-24)
+
+- Anthropic allows at most 4 cache_control marks per request. anthropic.ts now
+  counts tools in the budget and trims excess via trimCacheBreakpoints (oldest
+  message marks first, then system, then tools), also for native clients.
+- Production /opt/tokengateway-quota (no git there) was patched first; this clone
+  mirrors it (dashboard/src/anthropic.ts sha256 bd76392c55b8...). After any
+  server-side edit, sync this clone and compare sha256 of dashboard/src/*.ts.
+- Server backup: anthropic.ts.bak-cache-trim-20261224. Confirmed 2026-12-24: the
+  live Sivin request succeeds after the restart (reported by the user).
+
 ## Fallback removal (2026-11-10)
 
 - User directive: traffic stays, but the unexpected fallback must go.

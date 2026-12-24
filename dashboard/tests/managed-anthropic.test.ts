@@ -144,6 +144,41 @@ test("OAuth bridge never exceeds Anthropic's four cache breakpoints", () => {
 	expect(markers).toHaveLength(4);
 });
 
+test("cache breakpoints on tools count toward the limit and the oldest message marks are trimmed first", () => {
+	const mark = { type: "ephemeral" };
+	const tool = { name: "read", input_schema: { type: "object" }, cache_control: mark };
+	const result = { type: "tool_result", tool_use_id: "t1", content: [{ type: "text", text: "nested", cache_control: mark }] };
+	const body = claudeOAuthBody({
+		model: "claude-opus-5-6",
+		max_tokens: 40,
+		tools: [tool],
+		messages: [
+			{ role: "user", content: [{ type: "text", text: "first", cache_control: mark }] },
+			{ role: "assistant", content: [{ type: "text", text: "second", cache_control: mark }] },
+			{ role: "user", content: [result, { type: "text", text: "third", cache_control: mark }] },
+		],
+	}) as { tools: Record<string, unknown>[]; messages: { content: Record<string, unknown>[] }[] };
+	expect(JSON.stringify(body).match(/cache_control/g) || []).toHaveLength(4);
+	expect(body.tools[0]).toHaveProperty("cache_control");
+	expect(body.messages[0].content[0]).not.toHaveProperty("cache_control");
+	expect(body.messages[2].content[1]).toHaveProperty("cache_control");
+});
+
+test("native clients sending more than four cache breakpoints are trimmed instead of rejected upstream", () => {
+	const mark = { type: "ephemeral" };
+	const block = (text: string) => ({ type: "text", text, cache_control: mark });
+	const body = claudeOAuthBody({
+		model: "claude-opus-5-6",
+		max_tokens: 40,
+		messages: [
+			{ role: "user", content: [block("1"), block("2"), block("3")] },
+			{ role: "user", content: [block("4"), block("5"), block("6")] },
+		],
+	}, true) as { messages: { content: Record<string, unknown>[] }[] };
+	expect(JSON.stringify(body).match(/cache_control/g) || []).toHaveLength(4);
+	expect(body.messages[1].content[2]).toHaveProperty("cache_control");
+});
+
 function messageRequest(headers: Record<string, string> = { "x-api-key": key }) {
 	return new Request("http://localhost/anthropic/v1/messages", { method: "POST", headers,
 		body: JSON.stringify({ model: "claude-sonnet-5", messages: [{ role: "user", content: "hello" }], max_tokens: 40, stream: true }),

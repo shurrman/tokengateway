@@ -15,6 +15,23 @@ function countCacheBreakpoints(value: unknown): number {
 		+ Object.entries(value).reduce((total, [key, item]) => key === "cache_control" ? total : total + countCacheBreakpoints(item), 0);
 }
 
+function collectCacheHolders(value: unknown, holders: Record<string, unknown>[]): void {
+	if (Array.isArray(value)) {
+		for (const item of value) collectCacheHolders(item, holders);
+		return;
+	}
+	if (!isRecord(value)) return;
+	if (isRecord(value.cache_control)) holders.push(value);
+	for (const [key, item] of Object.entries(value)) if (key !== "cache_control") collectCacheHolders(item, holders);
+}
+
+/** Anthropic rejects requests with more than four breakpoints. Drop the oldest messages first, then system, then tools. */
+function trimCacheBreakpoints(body: Record<string, unknown>): void {
+	const holders: Record<string, unknown>[] = [];
+	for (const part of [body.messages, body.system, body.tools]) collectCacheHolders(part, holders);
+	for (const holder of holders.slice(0, Math.max(0, holders.length - CACHE_BREAKPOINT_LIMIT))) delete holder.cache_control;
+}
+
 function markCacheableContent(message: Record<string, unknown>): boolean {
 	const content = message.content;
 	if (typeof content === "string" && content.trim()) {
@@ -34,8 +51,8 @@ function markCacheableContent(message: Record<string, unknown>): boolean {
 	return false;
 }
 
-function applyConversationCache(messages: Record<string, unknown>[]): void {
-	let budget = Math.min(CACHE_BREAKPOINTS, CACHE_BREAKPOINT_LIMIT - countCacheBreakpoints(messages));
+function applyConversationCache(body: Record<string, unknown>, messages: Record<string, unknown>[]): void {
+	let budget = Math.min(CACHE_BREAKPOINTS, CACHE_BREAKPOINT_LIMIT - countCacheBreakpoints([body.tools, messages]));
 	for (let index = messages.length - 1; index >= 0 && budget > 0; index--) {
 		const message = messages[index];
 		if (!isRecord(message) || !["user", "assistant"].includes(String(message.role))) continue;
@@ -54,7 +71,10 @@ export function claudeOAuthBody(value: unknown, nativeClient = false): Record<st
 		&& block.text.startsWith("x-anthropic-billing-header:"))
 		|| (typeof body.system === "string" && body.system.startsWith("x-anthropic-billing-header:"));
 	// Native clients own attribution and cache layout; safeguards refer to their original tool IDs.
-	if (nativeClient || attributed || Object.hasOwn(body, "safeguards")) return body;
+	if (nativeClient || attributed || Object.hasOwn(body, "safeguards")) {
+		trimCacheBreakpoints(body);
+		return body;
+	}
 	const instructions = typeof body.system === "string"
 		? [{ type: "text", text: body.system }]
 		: Array.isArray(body.system) ? body.system : [];
@@ -72,7 +92,8 @@ export function claudeOAuthBody(value: unknown, nativeClient = false): Record<st
 			messages.unshift({ role: "user", content: clientInstructions });
 		}
 	}
-	applyConversationCache(messages);
+	applyConversationCache(body, messages);
+	trimCacheBreakpoints(body);
 	return body;
 }
 
